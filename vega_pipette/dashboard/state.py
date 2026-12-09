@@ -58,13 +58,14 @@ def pick_place_snapshot(S: dict, outcome: bool) -> dict:
     has reached its outcome."""
     i = S["n"] - 1
     out = {"task": "pick-place", "rows": S["n"],
-           "holes": {"a": list(rack.column_row(S["hole_a"])), "b": list(rack.column_row(S["hole_b"]))},
+           "holes": {"a": pp.hole_label(S, "a"), "b": pp.hole_label(S, "b")},
            "limits": {"view_mm": VIEW_MM, "seat_lat_mm": round(1e3 * rack.SEAT_LAT, 3),
                       "capture_mm": round(1e3 * (rack.HOLE_R + rack.BEVEL[0] - rack.TUBE_R + rack.TUBE_BEVEL[0]), 3),
                       "tilt_deg": rack.SEAT_TILT_DEG, "lifted_mm": 1e3 * pp.PICK_CLEAR, "floor_mm": -1e3 * rack.TOP,
                       "seat_depth_mm": 1e3 * rack.SEAT_DEPTH, "bore_mm": 1e3 * rack.HOLE_R,
                       "outer_mm": 1e3 * (rack.HOLE_R + rack.BEVEL[0]), "shift_max_mm": SHIFT_MAX_MM,
-                      "tube_mm": 1e3 * rack.TUBE_R, "disc_mm": 1e3 * (rack.TUBE_R - rack.TUBE_BEVEL[0])}}
+                      "tube_mm": 1e3 * rack.TUBE_R, "disc_mm": 1e3 * (rack.TUBE_R - rack.TUBE_BEVEL[0]),
+                      "hint_note": pp.hint_note(S), "shift_label": pp.shift_label(S)}}
     if i < 0:
         out.update(stages=[{"code": c, "name": n, "t": None, "bad": None} for c, n in pp.MILESTONES], pills=[])
         return out

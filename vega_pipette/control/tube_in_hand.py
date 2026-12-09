@@ -85,7 +85,8 @@ class TubeInHand:
         self.last = x
         return BOTTOM0 + x[0] * e1 + x[1] * e2, a, int((np.abs(dists(x)) < TOUCH).sum())
 
-    def bottom(self, q20: ArrayLike) -> tuple[np.ndarray, int]:
-        """The tube bottom (m) in the wrist frame and the number of links touching the tube."""
+    def bottom(self, q20: ArrayLike, s: float = BOTTOM_S) -> tuple[np.ndarray, int]:
+        """The tube bottom (m) in the wrist frame, the point at along-axis coordinate s on the fitted line (default
+        BOTTOM_S), and the number of links touching the tube."""
         p, a, touching = self.axis(q20)
-        return p + BOTTOM_S * a, touching
+        return p + s * a, touching

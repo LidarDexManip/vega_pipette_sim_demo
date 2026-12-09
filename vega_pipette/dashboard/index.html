@@ -242,7 +242,7 @@ function holeTile(S) {
   const out = [`<rect x="${x0}" y="${y0}" width="${w}" height="${h}" rx="8" fill="${C.panel}"/>`, caps(x, y0 + 12, "tube vs hole")];
   if (!S.rows) return out.join("");
   const hole = S.target === "A" ? S.holes.a : S.holes.b;
-  out.push(text(x + wi, y0 + 10, `${S.target}: column ${hole[0]}, row ${hole[1]}`, 14, 500, C.fg, "end"));
+  out.push(text(x + wi, y0 + 10, `${S.target}: ${hole}`, 14, 500, C.fg, "end"));
   // top view
   const tx0 = x, ty0 = y0 + 38, cx = tx0 + size / 2, cy = ty0 + size / 2, mm = size / (2 * L.view_mm);
   for (const [ox, oy, isTarget] of S.pockets || []) {
@@ -301,7 +301,7 @@ function holeTile(S) {
   out.push(gaugeU(x, gy, wi, "off the hole axis", S.lat, "mm", 0, 15, [0, L.seat_lat_mm], lcol,
                   [+L.seat_lat_mm.toFixed(1), +L.capture_mm.toFixed(1)]),
            gaugeU(x, gy + 54, wi, "tilt", S.tilt, "°", 0, 30, [0, L.tilt_deg], S.tilt <= L.tilt_deg ? C.ok : C.fg, [L.tilt_deg]),
-           gaugeU(x, gy + 108, wi, "target shift (in-hand correction)", S.shift, "mm", 0, L.shift_max_mm, [0, 0],
+           gaugeU(x, gy + 108, wi, L.shift_label, S.shift, "mm", 0, L.shift_max_mm, [0, 0],
                   fin(S.shift) ? C.hint : C.muted, [], fin(S.shift)));
   return out.join("");
 }
@@ -334,7 +334,7 @@ function wrapText(s, size, weight, width) {
 }
 
 function instructionTile(S) {
-  const x0 = INSTR_X, y0 = YROW, w = INSTR_W, h = ROW_H, x = x0 + 16, wi = w - 32;
+  const x0 = INSTR_X, y0 = YROW, w = INSTR_W, h = ROW_H, x = x0 + 16, wi = w - 32, L = S.limits || {};
   const out = [`<rect x="${x0}" y="${y0}" width="${w}" height="${h}" rx="8" fill="${C.panel}"/>`, caps(x, y0 + 12, "instruction the policy reads")];
   if (!S.read) return out.join("");
   const cur = { pick: 0, place: 1, release: 2, check: 2 }[S.row_stage] ?? 0;
@@ -352,7 +352,7 @@ function instructionTile(S) {
   if (computed) {
     y += 4;
     out.push(`<rect x="${x + 1}" y="${y + 6}" width="8" height="8" fill="${C.hint}"/>`);
-    for (const line of wrapText("hint computed by the supervisor from the hole numbers and where the hand grasped the tube", 14, 400, wi - 18)) {
+    for (const line of wrapText(L.hint_note, 14, 400, wi - 18)) {
       out.push(text(x + 18, y, line, 14, 400, C.muted)); y += 19;
     }
   }

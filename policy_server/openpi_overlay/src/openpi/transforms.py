@@ -195,7 +195,7 @@ class ResizeImages(DataTransformFn):
 
 @dataclasses.dataclass(frozen=True)
 class ResizeImagesPerKey(DataTransformFn):
-    """Vega O4: resize (with padding) each image to its own slot resolution.
+    """Vega: resize (with padding) each image to its own slot resolution.
 
     `resolutions` holds (slot, (height, width)) pairs; an image whose slot is not listed raises a KeyError.
     """

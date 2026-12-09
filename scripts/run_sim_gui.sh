@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
-# run_sim_gui.sh [pipette|pick-place] [cpu|gpu] [--no-dashboard] [-- LIVE_OPTIONS]: run a policy live in the simulator
+# run_sim_gui.sh [pipette|pick-place|two-racks] [cpu|gpu] [--no-dashboard] [-- LIVE_OPTIONS]: run a policy live in the simulator
 # window.
 #   Starts the task's policy server and waits until it answers (the first start compiles the model, a few minutes), opens
 #   the simulator window and the live dashboard (http://localhost:8765, opened in the browser), and runs the policy on
 #   a random layout of the props, paced to the wall clock. The run stops at its outcome (pipette: 3 s after success or a
-#   failure; tube pick-and-place: 1 s after the release), when the window is closed, on Ctrl+C, or at the time limit;
+#   failure; tube tasks: 1 s after the release), when the window is closed, on Ctrl+C, or at the time limit;
 #   then the server stops.
-#   pipette | pick-place  the task (default pipette)
+#   pipette | pick-place | two-racks  the task (default pipette): the pipette, the tube within one rack, the tube
+#                   from one rack to the other
 #   cpu | gpu       the physics device of the pipette task (default: VEGA_DEVICE in config/vega.env, else cpu); the
-#                   tube pick-and-place task runs with CPU physics only
+#                   tube tasks run with CPU physics only
 #   --no-dashboard  no dashboard (and no side camera)
-#   LIVE_OPTIONS    passed to the runner (python -m vega_pipette.live or vega_pipette.pick_place, see its --help), e.g.
+#   LIVE_OPTIONS    passed to the runner (python -m vega_pipette.live, vega_pipette.pick_place or vega_pipette.two_racks,
+#                   see its --help), e.g.
 #                   -- --inference-mode async
 # Output: runs/live/<time>/ (run.json, objlog.npz, live.log, server.log). Run one script at a time: the policy server
 # port (5555), the dashboard port (8765) and the GPU are shared (the ports: VEGA_POLICY_PORT, VEGA_DASHBOARD_PORT).
 set -uo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
-USAGE="usage: run_sim_gui.sh [pipette|pick-place] [cpu|gpu] [--no-dashboard] [-- LIVE_OPTIONS]"
+USAGE="usage: run_sim_gui.sh [pipette|pick-place|two-racks] [cpu|gpu] [--no-dashboard] [-- LIVE_OPTIONS]"
 TASK=pipette; WORD=; DASH=(--dashboard); MORE=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    pipette|pick-place) TASK=$1 ;;
+    pipette|pick-place|two-racks) TASK=$1 ;;
     cpu|gpu) WORD=$1 ;;
     --no-dashboard) DASH=(--no-dashboard) ;;
     --) shift; MORE=("$@"); break ;;

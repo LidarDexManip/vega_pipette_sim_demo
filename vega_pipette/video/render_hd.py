@@ -1,8 +1,8 @@
 """Re-render a logged run in high definition: every camera at --cam-scale times its resolution.
 
 The scene of the run's layout (from run.json) is built and settled as for the live run. Then each logged row is written into it (robot
-joints and the props' poses: pipette, plunger, tube, rack and stand for the pipette task; tube and rack for the tube
-pick-and-place), the kinematics are updated and every camera renders; no physics step runs, so the replay shows
+joints and the props' poses: pipette, plunger, tube, rack and stand for the pipette task; tube and rack(s) for the tube
+tasks), the kinematics are updated and every camera renders; no physics step runs, so the replay shows
 exactly the logged motion.
 
   python -m vega_pipette.video.render_hd --run RUN_DIR [--cam-scale 3] [--device cuda:0]
@@ -24,11 +24,12 @@ import numpy as np
 
 from ..progress import pick_place, rollout
 from ..sim import look
-from ..sim.layouts import parse_layout, parse_pick_place_layout
+from ..sim.layouts import parse_layout, parse_pick_place_layout, parse_two_racks_layout
 from .recorder import Recorder
 
 PLAYBACK_KEYS = ("state", "pip_pos", "pip_quat", "tube_pos", "tube_quat", "plunger", "rack_pos", "stand_pos")
 PICK_PLACE_KEYS = ("state", "tube_pos", "tube_quat", "rack_pos", "rack_quat")
+RACK_B_KEYS = ("rackb_pos", "rackb_quat")
 
 
 def main() -> None:
@@ -60,9 +61,11 @@ def main() -> None:
     if tube_task:
         from ..env.pick_place import CAMERAS
         from ..sim.pick_place import PickPlaceSession
+        two = "rack2_dxy" in layout
         n = pick_place.run_state(str(run / "objlog.npz"))["n"]
-        log = {k: np.asarray(z[k], np.float64) for k in PICK_PLACE_KEYS}
-        sim = PickPlaceSession(parse_pick_place_layout(layout), device, cam_scale=args.cam_scale, side_camera=True)
+        log = {k: np.asarray(z[k], np.float64) for k in PICK_PLACE_KEYS + (RACK_B_KEYS if two else ())}
+        parse = parse_two_racks_layout if two else parse_pick_place_layout
+        sim = PickPlaceSession(parse(layout), device, cam_scale=args.cam_scale, side_camera=True)
     else:
         from ..sim.session import Session
         CAMERAS = sc.CAMERAS
@@ -90,7 +93,7 @@ def main() -> None:
             sim.robot.write_joint_state_to_sim_index(position=t(log["state"][i]),
                                                      velocity=t((log["state"][j] - log["state"][i]) * ACTION_HZ),
                                                      joint_ids=joints)
-            for asset, key in ((sim.tube, "tube"), (sim.rack, "rack")):
+            for asset, key in ((sim.tube, "tube"), (sim.rack, "rack")) + (((sim.rack_b, "rackb"),) if two else ()):
                 asset.write_root_pose_to_sim_index(root_pose=t(np.r_[log[f"{key}_pos"][i], log[f"{key}_quat"][i]]))
                 asset.write_root_velocity_to_sim_index(root_velocity=vel(i, j, f"{key}_pos", f"{key}_quat"))
     else:

@@ -109,7 +109,8 @@ def topview(d: Scaled, x0: float, y0: float, size: float, S: dict, i: int) -> No
         f = min(1.0, lim / m)
         return cx + ox * f * mm, cy - oy * f * mm, m <= lim
     k0 = max(0, i - TRAIL_ROWS)
-    while k0 < i and target_of(S, k0) != target:
+    picking = S["stage"][i] == pp.STAGES.index("pick")
+    while k0 < i and (S["stage"][k0] == pp.STAGES.index("pick")) != picking:     # the trail stays in one rack's frame
         k0 += 1
     for k in range(k0, i):
         (ax, ay, ain), (bx, by_, bin_) = pt(k), pt(k + 1)
@@ -165,12 +166,13 @@ def height_gauge(d: Scaled, x: float, y: float, hgt: float, S: dict, i: int, x_r
 
 def hole_tile(d: Scaled, x0: float, y0: float, w: float, h: float, S: dict, i: int) -> None:
     """The hole tile: top view and height gauge; under them the distance from the pocket's axis, the tilt and the
-    target shift of the hint's in-hand correction ("-" when there is none)."""
+    target shift of the hint's correction ("-" when there is none): in-hand with one rack, in-hand and wrist camera
+    with two."""
     x, wi = x0 + 16, w - 32
     target = target_of(S, i)
     caps(d, (x, y0 + 12), "tube vs hole")
-    c, r = rack.column_row(target)
-    rtext(d, x + wi, y0 + 10, f"{'A' if S['stage'][i] == 0 else 'B'}: column {c}, row {r}", F["tag"], FG)
+    which = "a" if S["stage"][i] == 0 else "b"
+    rtext(d, x + wi, y0 + 10, f"{which.upper()}: {pp.hole_label(S, which)}", F["tag"], FG)
     size = min(wi - 104, h - 34 - 14 - 152 - 62)
     topview(d, x, y0 + 38, size, S, i)
     if not math.isnan(S["hint"][i][0]):
@@ -189,13 +191,12 @@ def hole_tile(d: Scaled, x0: float, y0: float, w: float, h: float, S: dict, i: i
           OK if tilt <= rack.SEAT_TILT_DEG else FG, (rack.SEAT_TILT_DEG,), True)
     shift = float(S["shift"][i])
     on = not math.isnan(shift)
-    gauge(d, x, gy + 108, wi, "target shift (in-hand correction)", shift if on else 0.0, "mm", 0, SHIFT_MAX_MM,
+    gauge(d, x, gy + 108, wi, pp.shift_label(S), shift if on else 0.0, "mm", 0, SHIFT_MAX_MM,
           (0, 0), HINT if on else MUTED, (), on)
 
 
 COMPUTED_FROM = "Pocket:"
 """The first word of the hint, the part of the place instruction that the supervisor computes for the policy."""
-COMPUTED_NOTE = "hint computed by the supervisor from the hole numbers and where the hand grasped the tube"
 
 
 def instruction_tile(d: Scaled, x0: float, y0: float, w: float, h: float, S: dict, i: int) -> None:
@@ -216,7 +217,7 @@ def instruction_tile(d: Scaled, x0: float, y0: float, w: float, h: float, S: dic
     if computed:
         y += 4
         d.rectangle([x + 1, y + 6, x + 9, y + 14], fill=HINT)
-        for line in wrap(d, COMPUTED_NOTE, F["small"], wi - 18):
+        for line in wrap(d, pp.hint_note(S), F["small"], wi - 18):
             d.text((x + 18, y), line, font=F["small"], fill=MUTED)
             y += 19
     y = max(y + 12, y0 + 150)

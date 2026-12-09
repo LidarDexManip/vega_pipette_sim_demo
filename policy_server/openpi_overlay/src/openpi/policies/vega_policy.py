@@ -1,21 +1,20 @@
 # Vega-U + Wuji policy transforms for openpi, by LIDAR (Apache License 2.0).
-"""Vega-U + 2x Wuji hands (pipette and tube pick-and-place tasks) for pi0.5: data layout, camera mapping and transforms
-(Vega O6, O8, clip).
+"""Vega-U + 2x Wuji hands (pipette and tube pick-and-place tasks) for pi0.5: data layout, camera mapping and transforms.
 
 Robot layout (LeRobot v2.1, 30 fps): `observation.state` and `action` are 54-D joint vectors
 [L arm 7, L hand 20, R arm 7, R hand 20] (names in the dataset's meta/info.json).
 
 Model layout, 46-D: [L arm 7, L hand 16, R arm 7, R hand 16]. The 8 dropped dims (54-D indices 12, 16, 20, 24, 39, 43,
 47, 51) are the MCP abduction of the index, middle, ring and pinky fingers. They are constant 0 in every action of the
-v1 set and the W16 wave; `VegaInputs` refuses any action chunk where they are not 0, and `VegaOutputs` re-inserts them
+pipette demonstrations; `VegaInputs` refuses any action chunk where they are not 0, and `VegaOutputs` re-inserts them
 as 0. The state drops the same 8 dims (their measured values move only through contact).
 The pick-and-place policy keeps the four LEFT abduction dims (12, 16, 20, 24), a 50-D layout (`KEEP_DIMS_50`); the
 transforms take the layout as `keep_dims`.
 
 Transforms, in pipeline order:
-- `PromptMix` (dataset only, O8): per frame, with probability p, the stage sentence becomes the overall task sentence.
-- `ClipToSoftLimits` (flag): the env's 0.95 soft-limit clip applied to stored 54-D actions. v1 and W16 labels are
-  unclipped targets; the clip reproduces the executed targets exactly (CLIP_CHECK.md). v2.3 labels need no clip.
+- `PromptMix` (dataset only): per frame, with probability p, the stage sentence becomes the overall task sentence.
+- `ClipToSoftLimits` (flag): the env's 0.95 soft-limit clip applied to stored 54-D actions. Some of the pipette
+  demonstrations stored unclipped targets; the clip reproduces the executed targets exactly. Later ones need no clip.
 - `PocketRelativePP` (tube pick-and-place): appends "Rel: dx dy" to a place instruction that carries "Pocket: bx by".
 - `VegaInputs`: slots -> HWC uint8 images, 54 -> 46-D (or `keep_dims`) state and actions.
 - `DeltaActions` / `AbsoluteActions` with `DELTA_MASK`: arms chunk-relative, hands absolute (openpi transforms).
@@ -59,7 +58,7 @@ VEGA_TASK_PROMPT = "Pick up the centrifuge tube from the rack and press the pipe
 VEGA_TASK_PROMPT_FULL = ("Pick up the centrifuge tube from the rack, press the pipette into it, then put the tube back in the rack "
                          "and hang the pipette back on its stand.")
 
-# The model's image slots, in token order (Vega O3).
+# The model's image slots, in token order.
 IMAGE_KEYS = ("base_0_rgb", "base_1_rgb", "left_wrist_0_rgb", "right_wrist_0_rgb")
 
 # Soft joint limits of the 54 action joints (rad, float32), as the env clips the executed target:
@@ -206,8 +205,8 @@ class VegaInputs(transforms.DataTransformFn):
 
     # The model's slots (`VegaCameras.image_keys()`); other slots in the input are ignored.
     image_keys: tuple[str, ...] = IMAGE_KEYS
-    # [V3.0] batch 3's tail (handover / let go) commands the left fingers' MCP abduction by up to 0.03 rad on ~4 % of
-    # rows; the 46-D layout has no such dims, so True drops them like the zero ones instead of refusing the chunk.
+    # One training batch's last part (handover / let go) commands the left fingers' MCP abduction by up to 0.03 rad on
+    # ~4 % of rows; the 46-D layout has no such dims, so True drops them like the zero ones instead of refusing the chunk.
     allow_nonzero_drop: bool = False
     # The 54-D dims the model keeps, for state and actions alike.
     keep_dims: tuple[int, ...] = KEEP_DIMS
@@ -259,14 +258,14 @@ def _unit_hash(seed: int, index: int) -> float:
 
 @dataclasses.dataclass(frozen=True)
 class PromptMix(transforms.DataTransformFn):
-    """O8 (dataset only): for a fixed `prob` share of frames, chosen by a hash of (seed, frame index), the prompt
+    """Dataset only: for a fixed `prob` share of frames, chosen by a hash of (seed, frame index), the prompt
     becomes `task_prompt`; the other frames keep their own (per-frame stage) prompt. Needs the LeRobot "index"."""
 
     task_prompt: str
     prob: float = 0.5
     seed: int = 0
-    # [V3.0] per-episode overall task: the sentence of the frame's `task_key` row (batch 2: row 18, the press task;
-    # batch 3: row 23, the full-path task) when listed here; otherwise `task_prompt`. Empty = batch-1/2 behaviour.
+    # Per-episode overall task: the sentence of the frame's `task_key` row (e.g. row 18, the press task; row 23, the
+    # full-path task) when listed here; otherwise `task_prompt`. Empty = one sentence for every episode.
     task_prompts: tuple[tuple[int, str], ...] = ()
     task_key: str = "annotation.human.action.task_description"
 
@@ -342,7 +341,7 @@ class PocketMemory(transforms.DataTransformFn):
 
 
 # Tube pick-and-place: the place instruction ends in "Pocket: bx by", the hand position (L_ee, robot frame) that puts the
-# tube into the target hole, floored to bins of V3.7's size from a new origin. The server appends "Rel: dx dy", that
+# tube into the target hole, floored to bins of 0.66 x 0.70 mm from the origin below. The server appends "Rel: dx dy", that
 # position (bin centres) minus the current hand position, in 0.5 mm units, clipped to +-80. The simulation runner builds
 # the Pocket and shows the same Rel (vega_pipette/control/place_hint.py): keep the two in sync.
 POCKET_PP_ORIGIN = (0.20, 0.21)                                  # robot-frame x, y [m]
@@ -366,6 +365,46 @@ def pocket_rel_text(mem_xy, state54) -> str:
     return f"Rel: {d[0]} {d[1]}"
 
 
+# Two racks: the racks stand anywhere on the table, so the Pocket grid is larger (x 0.180-0.745 m, y -0.260-0.603 m) with
+# the same bin sizes, and Rel is clipped at +-1500 units (0.75 m), enough for the whole carry from one rack to the other.
+# The simulation runner builds the Pocket on the same grid (vega_pipette/control/place_hint.py, TWO_RACKS): keep the two
+# in sync.
+POCKET_XR_ORIGIN = (0.18, -0.26)                                 # robot-frame x, y [m]
+POCKET_XR_BIN = POCKET_PP_BIN
+POCKET_XR_REL_CLIP = 1500
+
+
+def pocket_from_text_xr(prompt: str):
+    """The hand position [m] a two-rack 'Pocket: bx by' text stands for (bin centres), or None."""
+    m = _POCKET_RE.search(prompt or "")
+    return None if not m else [o + (int(b) + 0.5) * s for b, o, s in zip(m.groups(), POCKET_XR_ORIGIN, POCKET_XR_BIN)]
+
+
+def pocket_rel_text_xr(mem_xy, state54) -> str:
+    """Two racks: 'Rel: dx dy', mem_xy minus the hand position of the 54-D state, in 0.5 mm units, clipped to +-1500."""
+    ee = vega_fk.left_ee(np.asarray(state54, dtype=np.float64)[:7])
+    d = [int(np.clip(np.round((float(m) - float(e)) / POCKET_REL_UNIT_M), -POCKET_XR_REL_CLIP, POCKET_XR_REL_CLIP))
+         for m, e in zip(mem_xy, ee[:2])]
+    return f"Rel: {d[0]} {d[1]}"
+
+
+@dataclasses.dataclass(frozen=True)
+class PocketRelativeXR(transforms.DataTransformFn):
+    """Inference, two racks: appends 'Rel: dx dy' (pocket_rel_text_xr) when the prompt carries a Pocket. Goes before
+    VegaInputs (it reads the 54-D state)."""
+
+    def __call__(self, data: dict) -> dict:
+        prompt = data.get("prompt")
+        if isinstance(prompt, bytes):
+            prompt = prompt.decode()
+        if not isinstance(prompt, str) or "Rel: " in prompt:
+            return data
+        mem = pocket_from_text_xr(prompt)
+        if mem is None:
+            return data
+        return {**data, "prompt": f"{prompt}. {pocket_rel_text_xr(mem, data['state'])}"}
+
+
 @dataclasses.dataclass(frozen=True)
 class PocketRelativePP(transforms.DataTransformFn):
     """Inference: appends 'Rel: dx dy' (pocket_rel_text) when the prompt carries a pick-and-place Pocket. Goes before
@@ -385,8 +424,8 @@ class PocketRelativePP(transforms.DataTransformFn):
 
 @dataclasses.dataclass(frozen=True)
 class ForceStateDrop(transforms.DataTransformFn):
-    """Eval only: every query is tokenized without the state, like the 30 % state-dropout training frames (10-12: does
-    V3.1a's stall in the alignment depend on the state tokens?). Goes before VegaInputs, which passes the flag on."""
+    """Eval only: every query is tokenized without the state, like the 30 % state-dropout training frames (a test of
+    whether a behaviour depends on the state tokens). Goes before VegaInputs, which passes the flag on."""
 
     def __call__(self, data: dict) -> dict:
         return {**data, "state_drop": np.True_}

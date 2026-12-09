@@ -1,8 +1,9 @@
 # Policy server
 
 `serve.py` runs one of the released pi0.5 policies, inference only, behind the ZeroMQ protocol the live runners speak
-(`vega_pipette/control/policy_client.py`): the pipette policy (`--task pipette`, the default) or the tube pick-and-place
-policy (`--task pick-place`). One server answers one simulator. It can run on the same GPU as Isaac Sim: one 24 GB GPU
+(`vega_pipette/control/policy_client.py`): the pipette policy (`--task pipette`, the default), the tube pick-and-place
+policy (`--task pick-place`) or the two-rack tube policy (`--task two-racks`). One server answers one simulator, and
+the tube runners refuse a server started for another task. It can run on the same GPU as Isaac Sim: one 24 GB GPU
 holds both.
 
 ## Setup
@@ -10,12 +11,15 @@ holds both.
 1. Build the environment as in the
    [Installation section of the main README](https://github.com/LidarDexManip/vega_pipette_sim_demo/tree/main#installation)
    (openpi at a pinned commit with `openpi_overlay/` copied over it), and set `VEGA_POLICY_PY` in `config/vega.env` to
-   its Python.
+   its Python. The server checks at start that the install carries this checkout's `openpi_overlay/`; after switching
+   branches or updating, copy it over the install again.
 2. Download the checkpoints (about 12 GB each):
    ```bash
    ~/envs/openpi/.venv/bin/huggingface-cli download birbirll/vega-wuji-pipette-pi05 \
      --local-dir checkpoints/vega-wuji-pipette-pi05
    ~/envs/openpi/.venv/bin/huggingface-cli download birbirll/vega-tube-pnp --local-dir checkpoints/vega-tube-pnp
+   ~/envs/openpi/.venv/bin/huggingface-cli download birbirll/vega-tube-two-racks \
+     --local-dir checkpoints/vega-tube-two-racks
    ```
 
 ## Run
@@ -23,10 +27,12 @@ holds both.
 ```bash
 $VEGA_POLICY_PY policy_server/serve.py --port 5555
 $VEGA_POLICY_PY policy_server/serve.py --task pick-place --port 5555
+$VEGA_POLICY_PY policy_server/serve.py --task two-racks --port 5555
 ```
 
 - `--checkpoint DIR`: another checkpoint location. The default is `$VEGA_CHECKPOINT`, else `checkpoints/vega-wuji-pipette-pi05`;
-  with `--task pick-place`, `$VEGA_PICK_PLACE_CHECKPOINT`, else `checkpoints/vega-tube-pnp`.
+  with `--task pick-place`, `$VEGA_PICK_PLACE_CHECKPOINT`, else `checkpoints/vega-tube-pnp`; with `--task two-racks`,
+  `$VEGA_TWO_RACKS_CHECKPOINT`, else `checkpoints/vega-tube-two-racks`.
 - `--host`: the interface to listen on. The default is localhost only.
 - `--ready-file FILE`: written once the server answers.
 

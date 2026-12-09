@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# run_sim_headless.sh [pipette|pick-place] [standard|hires|both] [gpu|cpu] [--runs N] [--steps N]: headless runs of a
+# run_sim_headless.sh [pipette|pick-place|two-racks] [standard|hires|both] [gpu|cpu] [--runs N] [--steps N]: headless runs of a
 # policy and their evaluation videos, in the background. Returns at once and prints the log to follow (tail -f).
-#   pipette | pick-place  the task (default pipette)
+#   pipette | pick-place | two-racks  the task (default pipette): the pipette, the tube within one rack, the tube
+#              from one rack to the other
 #   standard   (default) the evaluation frame composed from the run's own cameras: 1544 x 798
 #   hires      the logged motion replayed with every camera at 3x resolution, then the frame: 3088 x 1596
 #   both       both videos from the same run
 #   gpu | cpu  the physics device of the pipette task (default: VEGA_DEVICE in config/vega.env, else gpu); the tube
-#              pick-and-place task runs with CPU physics only
+#              tasks run with CPU physics only
 #   --runs N   N runs one after the other, each on its own random layout of the props (default 1)
-#   --steps N  the most control steps per run (default 1200 = 40 s for pipette, 1900 = 63 s for pick-place; a run stops
+#   --steps N  the most control steps per run (default 1200 = 40 s for pipette, 1900 = 63 s for pick-place, 3600 =
+#              120 s for two-racks; a run stops
 #              at its outcome)
 # The simulator has been seen to hang on rare occasions. A simulator that has not started its policy run (no layout
 # line in live.log) within START_S is stopped and the run started again, once; a policy run or a replay still going
@@ -21,7 +23,7 @@ source "$HERE/env.sh"
 ARGS=("$@"); NRUNS=1; STEPS=; Q=standard; WORD=; TASK=pipette
 while [ $# -gt 0 ]; do
   case "$1" in
-    pipette|pick-place) TASK=$1 ;;
+    pipette|pick-place|two-racks) TASK=$1 ;;
     standard|hires|both) Q=$1 ;;
     cpu|gpu) WORD=$1 ;;
     --runs) NRUNS=${2:?--runs needs a value}; shift ;;
@@ -42,6 +44,7 @@ if [ "${_VEGA_HEADLESS_WORKER:-}" != 1 ]; then          # detach; the work goes 
   exit 0
 fi
 if [ "$TASK" = pick-place ]; then DEVICE=cpu; DEV=(); STEPS=${STEPS:-1900}
+elif [ "$TASK" = two-racks ]; then DEVICE=cpu; DEV=(); STEPS=${STEPS:-3600}
 else DEVICE=$(vega_device "$WORD" cuda:0); DEV=(--device "$DEVICE"); STEPS=${STEPS:-1200}; fi
 OUT=$VEGA_RUNS/videos; mkdir -p "$OUT"
 LIMIT_S=$(( 600 + STEPS )); START_S=600

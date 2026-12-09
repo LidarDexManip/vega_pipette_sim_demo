@@ -58,6 +58,13 @@ def column_row(hole: tuple[int, int]) -> tuple[int, int]:
     return i + 3, (j + 1 if i % 2 == 0 else j + 2)
 
 
+def hole_name(hole: tuple[int, int]) -> str:
+    """The name by which the two-rack instructions call a pocket: the column as a letter A-D (left to right as the robot
+    sees the rack), then the row (near to far), e.g. "B3"."""
+    column, row = column_row(hole)
+    return f"{'ABCD'[column - 1]}{row}"
+
+
 def nearest_pocket(xy: ArrayLike) -> tuple[tuple[int, int], float]:
     """The pocket nearest to a rack-frame point (x, y) and its distance."""
     d = [(math.hypot(float(xy[0]) - c[0], float(xy[1]) - c[1]), h) for h in POCKETS for c in (hole_xy(h),)]
@@ -75,7 +82,10 @@ def in_rack(tube_pos: ArrayLike, tube_quat: ArrayLike, rack_pos: ArrayLike,
 
 
 def seated(bottom: np.ndarray, axis: np.ndarray, hole: tuple[int, int]) -> bool:
-    """The seat rule (module docstring) for a pocket, from in_rack()'s bottom and axis."""
+    """The seat rule (module docstring) for a pocket, from in_rack()'s bottom and axis; False when either is not finite
+    (an unreadable pose never counts as seated)."""
+    if not (np.isfinite(bottom).all() and np.isfinite(axis).all()):
+        return False
     if bottom[2] > SEAT_DEPTH or math.degrees(math.acos(min(1.0, max(-1.0, float(axis[2]))))) > SEAT_TILT_DEG:
         return False
     c = hole_xy(hole)

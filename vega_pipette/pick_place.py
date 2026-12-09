@@ -1,9 +1,10 @@
-"""Run the tube pick-and-place policy live in the Vega-U + Wuji scene.
+"""Run a tube policy live in the Vega-U + Wuji scene: one rack (task pick-place) or two racks (task two-racks).
 
-The left hand takes the tube out of pocket A of the rack and puts it into pocket B, driven by the pick-and-place policy
-server over ZeroMQ (control/policy_client.py). The instruction switches from picking to placing to releasing on the
-simulation's truth (progress/pick_place.py). While placing, it ends in the hand target the runner computes from the
-robot's joints and the hole numbers (control/place_hint.py). Actions run at 30 Hz; a new chunk of actions is requested
+The left hand takes the tube out of pocket A of the rack and puts it into pocket B, of the same rack or, with two racks,
+of the other rack, driven by the task's policy server over ZeroMQ (control/policy_client.py). The instruction switches
+from picking to placing to releasing on the simulation's truth (progress/pick_place.py). While placing, it ends in the
+hand target the runner computes from the robot's joints, the hole numbers (one rack) or the racks' positions and the
+left wrist camera (two racks) (control/place_hint.py). Actions run at 30 Hz; a new chunk of actions is requested
 every inference period, synchronously or in the background (control/chunking.py), and at once after every new
 instruction. The run stops at its outcome (one second after the release), when the window is closed, on Ctrl+C, or
 after --max-steps. It writes run.json and objlog.npz. Physics runs on the CPU, the physics the policy was trained and
@@ -11,6 +12,7 @@ evaluated with.
 
   python -m vega_pipette.pick_place --gui --realtime                   # simulator window + live dashboard
   python -m vega_pipette.pick_place --record-video                     # headless, one mp4 per camera
+  python -m vega_pipette.two_racks --gui --realtime                    # the two-rack task
 """
 from __future__ import annotations
 
@@ -26,17 +28,19 @@ import numpy as np
 from . import paths
 from .live import ACTION_HZ, DASHBOARD_HZ, LANG_KEY, Pacer, RateMeter
 from .progress import pick_place as pp
-from .progress.rack import column_row
+from .progress.rack import column_row, hole_name
 from .sim import look
-from .sim.layouts import random_pick_place_layout
+from .sim.layouts import colour_name, random_pick_place_layout, random_two_racks_layout
 
 EXEC_STEPS = 8
 """Actions run from each chunk by default (the policy plans 32)."""
 DEVICE = "cpu"
 """The physics device: CPU, the physics the policy was trained and evaluated with."""
+MAX_STEPS = {"pick-place": 1900, "two-racks": 3600}
+"""Default actions per run: 63 s for one rack, 120 s for two racks (the longest an evaluation run could take)."""
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(task: str) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--policy", default="zmq://127.0.0.1:5555", help="policy server, zmq://host:port")
     ap.add_argument("--gui", action="store_true", help="show the simulator window")
@@ -55,7 +59,8 @@ def parse_args() -> argparse.Namespace:
                     help="async: emulate this fixed policy latency, in action steps")
     ap.add_argument("--lead", type=int, default=None,
                     help="async: request this many steps early (default: measured latency in steps + 2)")
-    ap.add_argument("--max-steps", type=int, default=1900, help="actions to run at most (default 1900 = 63 s)")
+    ap.add_argument("--max-steps", type=int, default=MAX_STEPS[task],
+                    help=f"actions to run at most (default {MAX_STEPS[task]} = {MAX_STEPS[task] // ACTION_HZ} s)")
     ap.add_argument("--out-dir", type=Path, default=None, help="default: $VEGA_RUNS/live/<time>")
     a = ap.parse_args()
     if a.latency_steps is not None and a.inference_mode != "async":
@@ -72,16 +77,22 @@ def outcome_text(S: dict) -> str:
     return f"{pp.OUTCOME_TEXT[S['outcome']]} ({reached or 'no milestone'})"
 
 
-def fmt_layout(lay: dict) -> str:
-    """One line: the rack offset in cm and the two pockets."""
+def fmt_layout(lay: dict, colours: tuple[str, str] | None) -> str:
+    """One line: the rack offsets in cm and the two pockets."""
+    rack = f"rack ({100 * lay['rack_dxy'][0]:+.1f}, {100 * lay['rack_dxy'][1]:+.1f}) cm"
+    if colours:
+        rack_b = [a + b for a, b in zip(lay["rack_dxy"], lay["rack2_dxy"])]
+        return (f"{colours[0]} {rack}, {colours[1]} rack ({100 * rack_b[0]:+.1f}, {100 * rack_b[1]:+.1f}) cm, "
+                f"from {colours[0]} {hole_name(lay['hole_a'])} to {colours[1]} {hole_name(lay['hole_b'])}")
     (ca, ra), (cb, rb) = column_row(lay["hole_a"]), column_row(lay["hole_b"])
-    return (f"rack ({100 * lay['rack_dxy'][0]:+.1f}, {100 * lay['rack_dxy'][1]:+.1f}) cm, "
-            f"from column {ca} row {ra} to column {cb} row {rb}")
+    return f"{rack}, from column {ca} row {ra} to column {cb} row {rb}"
 
 
-def main() -> None:
-    args = parse_args()
-    layout = random_pick_place_layout()
+def main(task: str = "pick-place") -> None:
+    args = parse_args(task)
+    two = task == "two-racks"
+    layout = random_two_racks_layout() if two else random_pick_place_layout()
+    colours = (colour_name(layout["rack_rgb"]), colour_name(layout["rack2_rgb"])) if two else None
     dash = None
     if args.dashboard:
         from .dashboard.server import PICK_PLACE_SHEET, Dashboard
@@ -98,14 +109,14 @@ def main() -> None:
     from .control import place_hint
     from .control.chunking import ChunkScheduler
     from .control.policy_client import PolicyClient
-    from .sim.objlog import PICK_PLACE_COLS, PICK_PLACE_EXTRA, ObjLog
-    from .sim.pick_place import POLICY_VIEWS, PickPlaceSession
+    from .sim.objlog import PICK_PLACE_COLS, PICK_PLACE_EXTRA, RACK_B_COLS, ObjLog
+    from .sim.pick_place import POLICY_VIEWS, WRIST_VIEW, PickPlaceSession
     from .sim.session import STATE_GROUPS
 
     exec_steps = int(round(ACTION_HZ / args.inference_hz))
     out = args.out_dir or paths.RUNS / "live" / time.strftime('%Y%m%d-%H%M%S')
     out.mkdir(parents=True, exist_ok=True)
-    print(f"[live ] random layout {fmt_layout(layout)}, CPU physics, inference every {exec_steps} actions "
+    print(f"[live ] random layout {fmt_layout(layout, colours)}, CPU physics, inference every {exec_steps} actions "
           f"({args.inference_mode}) -> {out}", flush=True)
 
     sim = PickPlaceSession(layout, DEVICE, window=args.gui, side_camera=args.dashboard or args.record_video)
@@ -113,22 +124,29 @@ def main() -> None:
 
     client = PolicyClient.from_url(args.policy)
     contract = client.get_modality_config()
+    served = (contract.get("server") or {}).get("task")
+    if served != task:
+        raise SystemExit(f"the policy server at {args.policy} serves {served or 'an unnamed task'}, not {task}: start "
+                         f"it with --task {task}")
     views = [str(k).split(".", 1)[-1] for k in contract["video_keys"]]
     missing = [v for v in views if v not in POLICY_VIEWS]
     if missing:
         raise SystemExit(f"the policy asks for camera views {missing}; this task's policy cameras are "
                          f"{list(POLICY_VIEWS)}")
     client.reset()
-    prog = pp.PickPlaceProgress(layout["hole_a"], layout["hole_b"])
-    hint = place_hint.PlaceHint(layout["hole_a"], layout["hole_b"])
+    prog = pp.PickPlaceProgress(layout["hole_a"], layout["hole_b"], colours)
+    hint = (place_hint.TwoRackPlaceHint if two else place_hint.PlaceHint)(layout["hole_a"], layout["hole_b"])
+    dest_rack = "rackb_quat" if two else "rack_quat"
     prompts: dict[int, str] = {}                 # observation step -> the instruction as the policy reads it
     target: list[np.ndarray | None] = [None]     # the hand target of the latest place query
 
-    def instruction(step: int, state: np.ndarray, poses: dict) -> str:
-        """The instruction of a query at this step; the place sentence carries the hint's hand target."""
-        text = hint.sentence(prog.sentence, state, poses) if prog.stage == "place" else prog.sentence
-        target[0] = place_hint.pocket_xy(text)
-        prompts[step] = place_hint.as_read(text, state)
+    def instruction(step: int, state: np.ndarray, poses: dict, frames: dict) -> str:
+        """The instruction of a query at this step; the place sentence carries the hint's hand target (two racks: from
+        this query's wrist image too)."""
+        text = (hint.sentence(prog.sentence, state, poses, frames.get(WRIST_VIEW)) if prog.stage == "place"
+                else prog.sentence)
+        target[0] = place_hint.pocket_xy(text, hint.grid)
+        prompts[step] = place_hint.as_read(text, state, hint.grid)
         return text
 
     def query(obs: tuple[dict, np.ndarray, int, str]) -> np.ndarray:
@@ -141,8 +159,10 @@ def main() -> None:
 
     sched = ChunkScheduler(query, exec_steps, args.inference_mode, args.latency_steps, args.lead,
                            log=lambda m: print(m, flush=True))
-    log = ObjLog({"hole_a": np.array(layout["hole_a"]), "hole_b": np.array(layout["hole_b"])}, PICK_PLACE_COLS,
-                 PICK_PLACE_EXTRA)
+    start = {"hole_a": np.array(layout["hole_a"]), "hole_b": np.array(layout["hole_b"])}
+    if two:
+        start["two_racks"] = np.array(colours)
+    log = ObjLog(start, PICK_PLACE_COLS + (RACK_B_COLS if two else ()), PICK_PLACE_EXTRA)
     pacer = Pacer(ACTION_HZ) if args.realtime else None
     rate = RateMeter()
     recorder = None
@@ -180,7 +200,7 @@ def main() -> None:
             sched.restart()
         frames = dict(sim.frames)
         n_rec = len(sched.records)
-        action = sched.act(step, lambda: (frames, state, step, instruction(step, state, poses)))
+        action = sched.act(step, lambda: (frames, state, step, instruction(step, state, poses, frames)))
         if changed:
             said = ("hand open and away; the tube must stay seated for 1 s" if prog.stage == "check"
                     else repr(prompts.get(step, prog.sentence)))
@@ -190,7 +210,7 @@ def main() -> None:
             applied.append(step)
         placing = prog.stage == "place" and target[0] is not None
         log.add(state, action, {**poses,
-                                "hint_move": place_hint.hand_move(target[0], state, poses) if placing
+                                "hint_move": place_hint.hand_move(target[0], state, poses, dest_rack) if placing
                                 else np.full(2, np.nan),
                                 "hint_shift": 1e3 * float(np.linalg.norm(hint.shift))
                                 if placing and hint.shift is not None else np.nan},
@@ -224,7 +244,7 @@ def main() -> None:
     if dash is not None:
         dash.push_state(dashboard_state(ended=True))
     (out / "run.json").write_text(json.dumps({
-        "task": "pick-place", "layout": layout, "instructions": prog.sentences, "device": DEVICE,
+        "task": task, "layout": layout, "instructions": prog.sentences, "device": DEVICE,
         "inference_mode": args.inference_mode, "action_hz": ACTION_HZ, "inference_hz": ACTION_HZ / exec_steps,
         "latency_steps": args.latency_steps, "lead": sched.lead, "steps": len(log), "stop": stop["reason"],
         "outcome": outcome_text(final), "events": prog.events, "timeouts": prog.timeouts, "place_hint": hint.record(),

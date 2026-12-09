@@ -34,15 +34,15 @@ class Pi0Config(_model.BaseModelConfig):
     # This config option is not used directly by the model, but it is read by the ModelTransformFactory.
     discrete_state_input: bool = None  # type: ignore
 
-    # Vega O3/O4: the image slots the model reads, in token order, and the square input side of each slot (multiples
+    # Vega: the image slots the model reads, in token order, and the square input side of each slot (multiples
     # of the 14-px patch). Defaults: the stock three slots, all at 224. A slot at another size keeps the pretrained
     # 16x16 SigLIP position table, resized to its grid (siglip.py); the model transforms resize per slot.
     image_keys: tuple[str, ...] = _model.IMAGE_KEYS
     image_sizes: tuple[int, ...] | None = None
-    # [vega V3.0] slots without "wrist" in the name that train with wrist-style augmentation (color jitter only, no
+    # Slots without "wrist" in the name that train with wrist-style augmentation (color jitter only, no
     # crop / rotate): the right-thumb camera in base_1_rgb (the thumb camera is treated like a wrist camera).
     wrist_aug_keys: tuple[str, ...] = ()
-    # [V3.1a3 10-14] True: the "wrist" image slots get the base cameras' crop + rotate as well (default: colour only)
+    # True: the "wrist" image slots get the base cameras' crop + rotate as well (default: colour only)
     wrist_geom_aug: bool = False
 
     pytorch_compile_mode: str | None = "max-autotune"
@@ -81,7 +81,7 @@ class Pi0Config(_model.BaseModelConfig):
 
     @property
     def image_resolutions(self) -> dict[str, tuple[int, int]]:
-        """Input resolution (height, width) per image slot (Vega O4)."""
+        """Input resolution (height, width) per image slot (Vega)."""
         if self.image_sizes is None:
             return {key: tuple(_model.IMAGE_RESOLUTION) for key in self.image_keys}
         return {key: (size, size) for key, size in zip(self.image_keys, self.image_sizes, strict=True)}

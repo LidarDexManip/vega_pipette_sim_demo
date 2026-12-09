@@ -6,8 +6,8 @@ query_ms, query_apply_step, query_start_row); hold_steps; the run's start values
 instruction sent at each query (prompt_step, prompt_text).
 Pipette task (the defaults): pose columns POSE_COLS (pip_pos, pip_quat, tube_pos, tube_quat, rw_pos, lw_pos, tip_pos,
 plunger, rw_quat, lw_quat), extra rthumb_pos, stand_pos, rack_pos, start values p_hang0 / p_tube0 (pipette and tube
-after the settle). Pick-and-place: PICK_PLACE_COLS, extra PICK_PLACE_EXTRA (the place hint as the frame draws it),
-start values hole_a / hole_b, the prompts.
+after the settle). Pick-and-place: PICK_PLACE_COLS (two racks: + RACK_B_COLS), extra PICK_PLACE_EXTRA (the place hint
+as the frame draws it), start values hole_a / hole_b (two racks: + two_racks, the racks' colour names), the prompts.
 """
 from __future__ import annotations
 
@@ -22,9 +22,11 @@ EXTRA = ("rthumb_pos:3", "stand_pos:3", "rack_pos:3")
 PICK_PLACE_COLS = ("tube_pos:3", "tube_quat:4", "rack_pos:3", "rack_quat:4", "lw_pos:3", "lw_quat:4", "root_pos:3",
                    "root_quat:4")
 """The 28 pose columns of a pick-and-place row: tube, rack, left wrist, robot root."""
+RACK_B_COLS = ("rackb_pos:3", "rackb_quat:4")
+"""With two racks also the destination rack's pose."""
 PICK_PLACE_EXTRA = ("hint_move:2", "hint_shift:1")
-"""While placing: where the place hint sends the hand from where it is (rack frame, mm) and the size of the hint's
-in-hand correction (mm); NaN when there is none."""
+"""While placing: where the place hint sends the hand from where it is (the destination rack's frame, mm) and how far the
+hint's correction has moved the target (mm); NaN when there is none."""
 
 
 def _split(pose: np.ndarray, cols: tuple[str, ...]) -> dict[str, np.ndarray]:

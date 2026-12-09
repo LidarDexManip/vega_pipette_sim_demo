@@ -1,14 +1,15 @@
 # Humanoid Lab Manipulation in Simulation: Tube Pick-and-Place
 
 Our fine-tuned pi0.5 vision-language-action policy controls a Vega-U humanoid with Wuji Hand 2 robotic hands. With
-its left hand, the robot takes a centrifuge tube out of one hole of a rack and puts it into another hole.
+its left hand, the robot takes a centrifuge tube out of one hole of a rack and puts it into another hole. A second
+policy carries the tube from a hole of one rack to a hole of another rack (see [Two racks](#two-racks)).
 
 A simple supervisor runs alongside the policy and does two things: it switches the instruction from one phase of the
 task to the next, and it computes a hint for the place phase, the hand position that puts the tube into the target
 hole, written into the instruction as numbers ("Pocket" and "Rel", see
 [What the policy is given](#what-the-policy-is-given)). The policy does not work out that position by itself.
 
-This branch adds the tube task to the [main branch](https://github.com/LidarDexManip/vega_pipette_sim_demo/tree/main).
+This branch adds the tube tasks to the [main branch](https://github.com/LidarDexManip/vega_pipette_sim_demo/tree/main).
 The main branch's pipetting task runs here unchanged and is documented in the main README.
 
 The simulation runs in Isaac Sim 6.0.1 with Isaac Lab. Watch the robot in the simulator and live browser dashboard,
@@ -19,11 +20,12 @@ or run it in the background and save an evaluation video.
 
 ![The left hand placing the tube in its target hole](docs/images/pick_place_scene.jpg)
 
-Policy weights are available in the [model card](https://huggingface.co/birbirll/vega-tube-pnp).
+Policy weights are available in the model cards: [one rack](https://huggingface.co/birbirll/vega-tube-pnp) and
+[two racks](https://huggingface.co/birbirll/vega-tube-two-racks).
 
 ## Installation
 
-Get this branch first (a default clone is the main branch, which does not have the tube task):
+Get this branch first (a default clone is the main branch, which does not have the tube tasks):
 
 ```bash
 git clone --branch tube-pnp https://github.com/LidarDexManip/vega_pipette_sim_demo.git
@@ -35,14 +37,19 @@ In an existing clone: `git fetch origin && git checkout tube-pnp`.
 Then follow the [Requirements and Installation of the main README](https://github.com/LidarDexManip/vega_pipette_sim_demo/tree/main#installation)
 from this checkout. This branch needs, in addition:
 
-- About 12 GB more disk space, for the tube task's checkpoint.
-- The checkpoint, downloaded with the policy environment's `huggingface-cli`:
+- About 12 GB more disk space for each tube task's checkpoint.
+- The checkpoints, downloaded with the policy environment's `huggingface-cli` (only the one of the task you run is
+  needed):
 
   ```bash
   ~/envs/openpi/.venv/bin/huggingface-cli download birbirll/vega-tube-pnp --local-dir checkpoints/vega-tube-pnp
+  ~/envs/openpi/.venv/bin/huggingface-cli download birbirll/vega-tube-two-racks --local-dir checkpoints/vega-tube-two-racks
   ```
 
-- To keep the checkpoint elsewhere, set `VEGA_PICK_PLACE_CHECKPOINT` in `config/vega.env`.
+- To keep a checkpoint elsewhere, set `VEGA_PICK_PLACE_CHECKPOINT` or `VEGA_TWO_RACKS_CHECKPOINT` in
+  `config/vega.env`.
+- An openpi install made from another checkout needs this checkout's `policy_server/openpi_overlay/` copied over it
+  again; the policy server checks this when it starts.
 
 No other dependency is needed.
 
@@ -61,7 +68,8 @@ scripts/run_sim_gui.sh pick-place
 scripts/run_sim_headless.sh pick-place
 ```
 
-The first word picks the task: `pick-place` for the tube task, `pipette` (or nothing) for the pipetting task. Both
+The first word picks the task: `pick-place` for the tube task, `two-racks` for the tube carried from one rack to the
+other ([Two racks](#two-racks)), `pipette` (or nothing) for the pipetting task. Both
 run scripts load `config/vega.env` and handle starting and stopping the policy server. The first launch takes a few
 minutes while the model compiles.
 
@@ -99,12 +107,13 @@ The full command syntax is shown below. Items in brackets are optional; replace 
 own values.
 
 ```text
-scripts/run_sim_gui.sh pick-place [--no-dashboard] [-- LIVE_OPTIONS]
-scripts/run_sim_headless.sh pick-place [standard|hires|both] [--runs N] [--steps N]
+scripts/run_sim_gui.sh pick-place|two-racks [--no-dashboard] [-- LIVE_OPTIONS]
+scripts/run_sim_headless.sh pick-place|two-racks [standard|hires|both] [--runs N] [--steps N]
 ```
 
 Use `--no-dashboard` to open only the simulator window. For headless runs, `--steps N` changes the default limit of
-1900 control steps (63 seconds of task time), and `--runs N` runs N times one after another, each with a new random
+1900 control steps (63 seconds of task time; 3600 steps, 120 seconds, with two racks), and `--runs N` runs N times one
+after another, each with a new random
 placement. The simulator has been seen to hang on rare occasions: a headless run whose simulator does not start
 within 10 minutes is started again once, and a run or replay still going well past its time is stopped and reported,
 and the next run starts.
@@ -116,10 +125,11 @@ moving while the policy computes the next batch of actions:
 scripts/run_sim_gui.sh pick-place -- --inference-mode async
 ```
 
-For all runner options, run `python -m vega_pipette.pick_place --help` in the simulation environment.
+For all runner options, run `python -m vega_pipette.pick_place --help` (or `vega_pipette.two_racks`) in the
+simulation environment.
 
-The tube task runs with CPU physics, the physics its policy was trained and evaluated with; the run scripts do not
-accept `gpu` for it.
+The tube tasks run with CPU physics, the physics their policies were trained and evaluated with; the run scripts do
+not accept `gpu` for them.
 
 ## What the policy is given
 
@@ -166,10 +176,40 @@ With the runner in this repository, and with the supervisor's phase switching an
 task in 73 of 96 evaluation starts (the tube is picked up in 84 of them and then placed in 73). The starts are 24 rack positions with four target holes each, including hole
 pairs and target holes that were never in the training data.
 
+## Two racks
+
+`two-racks` runs the second policy: the tube goes from a hole of one rack to a hole of the other. One rack is green and
+one is blue; every run places both at random: each rack's centre is drawn from the cells of a grid that passed a check
+of the head camera's view and the left hand's reach, then moved at random within its cell, with the plates at least
+3 cm apart. It picks the source rack's colour and both
+holes, and leaves out target holes more than 15 cm to the robot's right, where the left hand easily gets stuck.
+Holes are named by letter and number, as on the racks:
+
+1. "Pick up the tube from hole A2 of the green rack."
+2. "Place the tube into hole D2 of the blue rack. Pocket: 468 455. Rel: -3 -5"
+3. "Release the tube and move the hand away."
+
+The supervisor works as with one rack, with these differences:
+
+- **Hint.** Since the racks can stand anywhere, the hint adds the offset between the two holes from the racks'
+  positions on the table, which it takes from the simulation. The grid of "Pocket" covers more of the table, with the
+  same spacing, and "Rel" may be up to 75 cm. While placing, the supervisor also looks for the tube's bottom in the
+  left wrist camera's image (by its colour) and, when it finds it, corrects the target by where it sees the bottom.
+  If the tube lies nearly flat in the hand, the hint cannot find its bottom and the run stops with an error.
+- **Time limits.** Placing may take 48 seconds and letting go 32 seconds; a run stops at 120 seconds.
+- **Scoring.** Placing ends when the tube is seated in a hole of either rack; a hole other than the target, in either
+  rack, is a failure.
+
+In our evaluation of 82 random layouts, none of them in the training data, the policy with this supervisor (in the
+default sync inference mode) completes the task in 67 (the tube is picked up in 76 of them). With target holes farther
+to the right included, it completes 73 of 96.
+
 ## Performance
 
-The tube task renders two 224-pixel policy cameras and the side view at every 30 Hz control step and queries the
-policy every 8 actions. It runs at about 0.6× real time: simulated task time divided by elapsed wall-clock time.
+The pick-place task renders two 224-pixel policy cameras and the side view at every 30 Hz control step and queries
+the policy every 8 actions. It runs at about 0.6× real time: simulated task time divided by elapsed wall-clock time.
+The two-rack task does the same and also runs at about 0.6× real time. Without the side view (no video and no
+dashboard) both tasks run faster: the two-rack task at about 0.7× (0.6× to 0.8× over 24 runs).
 
 <sub>Measured on an NVIDIA RTX 4090 with an Intel Core i9-14900KF.</sub>
 
@@ -177,15 +217,16 @@ policy every 8 actions. It runs at about 0.6× real time: simulated task time di
 
 | Path | Contents |
 |---|---|
-| `vega_pipette/` | Simulation package: the two tasks' scenes (`env/`), runners (`live.py`, `pick_place.py`), policy client and the tube task's place instruction (`control/`), scorers, dashboard, and video tools. |
+| `vega_pipette/` | Simulation package: the tasks' scenes (`env/`), runners (`live.py`, `pick_place.py`, `two_racks.py`), policy client and the tube tasks' place instruction (`control/`), scorers, dashboard, and video tools. |
 | `policy_server/` | A pi0.5 inference server for either policy, built with openpi and JAX, running in its own environment. |
 | `scripts/` | The two run scripts and their shared settings (`env.sh`). |
-| `assets/` | Robot and prop models, and the robot's kinematic description and hand shape used by the tube task. |
+| `assets/` | Robot and prop models, the robot's kinematic description and hand shape used by the tube tasks, and the racks' placement ranges. |
 | `tools/` | Asset scripts and a repository release check. |
 
 ## License
 
 The code is licensed under the Apache License 2.0; third-party components retain their own licenses
-(see [NOTICE](NOTICE)). The weights of both policies are fine-tuned from the openpi pi0.5 base model, which is derived
+(see [NOTICE](NOTICE)). The weights of all policies are fine-tuned from the openpi pi0.5 base model, which is derived
 from PaliGemma, and their use is subject to the Gemma Terms of Use; see the
-[model card](https://huggingface.co/birbirll/vega-tube-pnp) and [NOTICE](NOTICE).
+model cards ([one rack](https://huggingface.co/birbirll/vega-tube-pnp),
+[two racks](https://huggingface.co/birbirll/vega-tube-two-racks)) and [NOTICE](NOTICE).

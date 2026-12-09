@@ -184,6 +184,8 @@ class ChunkScheduler:
         chunk = np.asarray(chunk, dtype=np.float32)
         if chunk.ndim != 2 or len(chunk) < self.exec_steps:
             raise RuntimeError(f"policy returned a {chunk.shape} chunk; need at least {self.exec_steps} rows")
+        if not np.isfinite(chunk).all():
+            raise RuntimeError("policy returned actions that are not finite numbers")
         return chunk
 
 

@@ -16,15 +16,17 @@ export VEGA_DASHBOARD_PORT="${VEGA_DASHBOARD_PORT:-8765}"
 export VEGA_DEVICE="${VEGA_DEVICE:-}"
 export VEGA_CHECKPOINT="$(_vega_abs "${VEGA_CHECKPOINT:-checkpoints/vega-wuji-pipette-pi05}")"
 export VEGA_PICK_PLACE_CHECKPOINT="$(_vega_abs "${VEGA_PICK_PLACE_CHECKPOINT:-checkpoints/vega-tube-pnp}")"
+export VEGA_TWO_RACKS_CHECKPOINT="$(_vega_abs "${VEGA_TWO_RACKS_CHECKPOINT:-checkpoints/vega-tube-two-racks}")"
 [ -n "${VEGA_ISAAC_PY:-}" ] && export VEGA_ISAAC_PY="$(_vega_abs "$VEGA_ISAAC_PY")"
 [ -n "${VEGA_POLICY_PY:-}" ] && export VEGA_POLICY_PY="$(_vega_abs "$VEGA_POLICY_PY")"
 unset _vega_here
 
-vega_task() {  # vega_task pipette|pick-place: the task's runner module (VEGA_RUNNER) and checkpoint (VEGA_TASK_CHECKPOINT)
+vega_task() {  # vega_task pipette|pick-place|two-racks: the task's runner module (VEGA_RUNNER) and checkpoint (VEGA_TASK_CHECKPOINT)
   case "$1" in
     pipette) VEGA_RUNNER=vega_pipette.live; VEGA_TASK_CHECKPOINT=$VEGA_CHECKPOINT ;;
     pick-place) VEGA_RUNNER=vega_pipette.pick_place; VEGA_TASK_CHECKPOINT=$VEGA_PICK_PLACE_CHECKPOINT ;;
-    *) echo "error: unknown task $1 (pipette or pick-place)" >&2; return 1 ;;
+    two-racks) VEGA_RUNNER=vega_pipette.two_racks; VEGA_TASK_CHECKPOINT=$VEGA_TWO_RACKS_CHECKPOINT ;;
+    *) echo "error: unknown task $1 (pipette, pick-place or two-racks)" >&2; return 1 ;;
   esac
   VEGA_TASK=$1
 }
@@ -43,9 +45,9 @@ vega_device() {  # vega_device WORD DEFAULT: "cpu" or "gpu" -> the physics devic
   case "$1" in cpu) echo cpu ;; gpu) echo cuda:0 ;; *) echo "${VEGA_DEVICE:-$2}" ;; esac
 }
 
-vega_cpu_only() {  # vega_cpu_only WORD: the tube task runs with CPU physics only; refuse "gpu" for it
-  if [ "$VEGA_TASK" = pick-place ] && [ "$1" = gpu ]; then
-    echo "error: the tube task runs with CPU physics, the physics it was trained and evaluated with" >&2
+vega_cpu_only() {  # vega_cpu_only WORD: the tube tasks run with CPU physics only; refuse "gpu" for them
+  if [ "$VEGA_TASK" != pipette ] && [ "$1" = gpu ]; then
+    echo "error: the tube tasks run with CPU physics, the physics they were trained and evaluated with" >&2
     return 1
   fi
 }

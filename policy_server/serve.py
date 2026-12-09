@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """serve.py -- a Vega-U + Wuji pi0.5 policy behind the live runners' ZeroMQ protocol (inference only).
 
-    python policy_server/serve.py [--task pipette|pick-place] [--checkpoint DIR] [--port 5555] [--host 127.0.0.1]
+    python policy_server/serve.py [--task pipette|pick-place|two-racks] [--checkpoint DIR] [--port 5555]
+                                  [--host 127.0.0.1]
                                   [--ready-file FILE]
 
 Run it with the policy environment's python (README.md, Installation; VEGA_POLICY_PY in config/vega.env). --task picks
-the policy (vega_config.py): the pipette task (default) or the tube pick-and-place. The checkpoint dir holds params/ and
+the policy (vega_config.py): the pipette task (default), the tube pick-and-place within one rack, or the tube carried
+from one rack to the other. The checkpoint dir holds params/ and
 assets/<asset id>/norm_stats.json (vega_config.POLICIES; downloaded from Hugging Face, README.md).
 The server loads the model, runs one warm-up inference (the first JAX compile takes a few minutes; later starts load
 the compiled program from the cache), and only then binds the socket, so a client's first `ping` means "ready".
@@ -50,6 +52,26 @@ os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 os.environ.setdefault("JAX_COMPILATION_CACHE_DIR", str(_RUNS / "jax_cache"))
 os.environ.setdefault("OPENPI_DATA_HOME", str(_RUNS / "openpi_cache"))
 
+
+def check_overlay() -> None:
+    """The openpi this Python imports must carry this checkout's openpi_overlay/, file for file: an install made from
+    another checkout or an older one would load other policy definitions (main README, Installation)."""
+    import importlib.util  # noqa: PLC0415
+
+    spec = importlib.util.find_spec("openpi")
+    if spec is None or not spec.submodule_search_locations:
+        raise SystemExit("openpi is not importable from this Python: set VEGA_POLICY_PY to the policy environment's")
+    installed = pathlib.Path(list(spec.submodule_search_locations)[0])
+    overlay = REPO / "policy_server" / "openpi_overlay" / "src" / "openpi"
+    for f in sorted(overlay.rglob("*.py")):
+        there = installed / f.relative_to(overlay)
+        if not there.is_file() or there.read_bytes() != f.read_bytes():
+            raise SystemExit(f"{there} is not this checkout's {f.relative_to(REPO)}: copy "
+                             "policy_server/openpi_overlay/ over the openpi install again (main README, Installation)")
+
+
+check_overlay()
+
 from typing import Any  # noqa: E402
 
 import msgpack  # noqa: E402
@@ -61,6 +83,8 @@ SERVER_NAME = "vega-wuji-{task}-pi05-server/1"
 DEFAULT_CHECKPOINT = {
     "pipette": pathlib.Path(os.environ.get("VEGA_CHECKPOINT") or REPO / "checkpoints" / "vega-wuji-pipette-pi05"),
     "pick-place": pathlib.Path(os.environ.get("VEGA_PICK_PLACE_CHECKPOINT") or REPO / "checkpoints" / "vega-tube-pnp"),
+    "two-racks": pathlib.Path(os.environ.get("VEGA_TWO_RACKS_CHECKPOINT")
+                              or REPO / "checkpoints" / "vega-tube-two-racks"),
 }
 # The runner's 54-D state / action groups: [lo, hi) columns of the joint vector.
 GROUPS_54 = {"left_arm": (0, 7), "left_hand": (7, 27), "right_arm": (27, 34), "right_hand": (34, 54)}
@@ -241,7 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--checkpoint", type=pathlib.Path, default=None,
                     help="checkpoint dir with params/ and assets/ (default: $VEGA_CHECKPOINT or "
                          "checkpoints/vega-wuji-pipette-pi05; pick-place: $VEGA_PICK_PLACE_CHECKPOINT or "
-                         "checkpoints/vega-tube-pnp)")
+                         "checkpoints/vega-tube-pnp; two-racks: $VEGA_TWO_RACKS_CHECKPOINT or "
+                         "checkpoints/vega-tube-two-racks)")
     ap.add_argument("--host", default="127.0.0.1", help="interface to bind (default: localhost only)")
     ap.add_argument("--port", type=int, default=5555)
     ap.add_argument("--ready-file", default=None, help="written (JSON) once the server answers requests")
@@ -249,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [policy] %(message)s", force=True)
 
     policy = Policy(a.task, (a.checkpoint or DEFAULT_CHECKPOINT[a.task]).resolve())
-    info = {"name": SERVER_NAME.format(task=a.task), "config": policy.spec.config_name,
+    info = {"name": SERVER_NAME.format(task=a.task), "task": a.task, "config": policy.spec.config_name,
             "load_s": round(policy.load_s, 1), "pid": os.getpid()}
     server = Server(policy, info)
     warm = warm_up(server)

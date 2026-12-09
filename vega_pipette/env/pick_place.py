@@ -8,6 +8,9 @@ build_pick_place_cfg(layout, device) starts from the pipette task's config and c
     holds that pose for the whole run);
   - cameras: the head camera at the real robot's mount (its optical frame as is) rendered at the policy's 224 x 126,
     the palm-side left wrist camera at 224 x 224, and optionally a side view for people.
+A two-rack layout (rack2_dxy, sim/layouts.py) also gets the second rack (scene entity tube_rack_b, the same generated
+rack) at the first rack's place + rack2_dxy, both racks in the layout's colours, and the left arm starts in a ready pose
+(LEFT_ARM_READY) instead of raised.
 Quaternions are xyzw.
 """
 from __future__ import annotations
@@ -20,6 +23,7 @@ from isaaclab.utils.math import quat_from_matrix
 
 from ..progress import rack
 from ..progress.geometry import quat_matrix
+from .constants import PALM_CAM_APERTURE, PALM_CAM_FOCAL, PALM_CAM_POS, PALM_CAM_ROT, PALM_CAM_SIZE
 from .objects.tube import bevel_tube
 from .objects.tube_rack import TubeRackCfg
 from .scene import (
@@ -40,10 +44,9 @@ RACK_FRICTION = 0.3
 """Friction of the rack's collider; the tube's material (LEFT_HAND_MU, combine "min") makes it the tube-rack value."""
 HEAD_POSE = {"head_j1": 1.46608, "head_j2": 0.0, "head_j3": 0.95}
 RIGHT_ARM_REST = (-2.2, -0.40, 0.0, -0.9, 0.0, 0.0, 0.0)
+LEFT_ARM_READY = (1.4081, -0.2058, -0.3155, -2.1634, -1.7494, 0.6925, 0.7159)
+"""Two-rack task: the left arm's start pose, the hand about 18 cm above the grasp height."""
 EGO_HEIGHT, EGO_WIDTH = 126, 224
-PALM_CAM_POS = (0.007, 0.0723, -0.0587)                    # in the left wrist frame
-PALM_CAM_ROT = (0.36082074947404175, 0.6917028406741591, 0.5546672700840087, 0.2893091537608909)   # opengl
-PALM_CAM_FOCAL, PALM_CAM_APERTURE, PALM_CAM_SIZE = 18.148, 20.955, 224
 SIDE_CAM_EYE = (-0.80, 1.00, 1.30)
 SIDE_CAM_TARGET = (-0.30, 0.44, 0.90)
 
@@ -52,8 +55,9 @@ CAMERAS = {"ego_view": "head_camera", "left_palm_view": "left_palm_camera", "sid
 
 
 def build_pick_place_cfg(layout: dict, device: str, side_camera: bool = True) -> TaskEnvCfg:
-    """The env config for one layout {rack_dxy, hole_a, hole_b} (sim/layouts.py); without the side camera if not
-    `side_camera` (the policy does not see it)."""
+    """The env config for one layout, {rack_dxy, hole_a, hole_b} or the two-rack layout (sim/layouts.py); without the
+    side camera if not `side_camera` (the policy does not see it)."""
+    two_racks = "rack2_dxy" in layout
     cfg = TaskEnvCfg()
     cfg.sim.device = device
     scene = cfg.scene
@@ -63,11 +67,14 @@ def build_pick_place_cfg(layout: dict, device: str, side_camera: bool = True) ->
     robot = scene.robot
     robot.init_state.joint_pos = {**robot.init_state.joint_pos, **HEAD_POSE,
                                   **{f"R_arm_j{k + 1}": v for k, v in enumerate(RIGHT_ARM_REST)}}
+    if two_racks:
+        robot.init_state.joint_pos.update({f"L_arm_j{k + 1}": v for k, v in enumerate(LEFT_ARM_READY)})
 
     # the rack (in the pipette task's rack slot, so the scene keeps its creation order) and the tube in pocket hole_a
     rack_xy = (RACK_CENTRE[0] + layout["rack_dxy"][0], RACK_CENTRE[1] + layout["rack_dxy"][1])
+    colour = {"color": tuple(layout["rack_rgb"])} if two_racks else {}
     scene.centrifuge_tube = RigidObjectCfg(
-        prim_path="{ENV_REGEX_NS}/TubeRack", spawn=TubeRackCfg(friction=RACK_FRICTION),
+        prim_path="{ENV_REGEX_NS}/TubeRack", spawn=TubeRackCfg(friction=RACK_FRICTION, **colour),
         init_state=RigidObjectCfg.InitialStateCfg(pos=(rack_xy[0], rack_xy[1], TUBE_RACK_POS[2]),
                                                   rot=(0.0, 0.0, 0.0, 1.0)))
     hole = rack.hole_xy(layout["hole_a"])
@@ -90,6 +97,13 @@ def build_pick_place_cfg(layout: dict, device: str, side_camera: bool = True) ->
         prim_path="{ENV_REGEX_NS}/Tube", spawn=tube_spawn,
         init_state=RigidObjectCfg.InitialStateCfg(
             pos=(rack_xy[0] + float(hole[0]), rack_xy[1] + float(hole[1]), TUBE_SPAWN_Z), rot=(0.0, 0.0, 0.0, 1.0)))
+    if two_racks:
+        dx, dy = layout["rack2_dxy"]
+        scene.tube_rack_b = RigidObjectCfg(
+            prim_path="{ENV_REGEX_NS}/TubeRackB",
+            spawn=TubeRackCfg(friction=RACK_FRICTION, color=tuple(layout["rack2_rgb"])),
+            init_state=RigidObjectCfg.InitialStateCfg(pos=(rack_xy[0] + dx, rack_xy[1] + dy, TUBE_RACK_POS[2]),
+                                                      rot=(0.0, 0.0, 0.0, 1.0)))
     table = scene.tabletop_collider.spawn
     table.physics_material = table.physics_material.replace(friction_combine_mode="min")
 

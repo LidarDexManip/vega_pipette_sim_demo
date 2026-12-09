@@ -41,7 +41,7 @@ def posemb_sincos_2d(h, w, width, temperature=10_000.0, dtype=jnp.float32):
 
 def get_posemb(self, typ, seqshape, width, name, dtype=jnp.float32, param_seqshape=None):
     if typ == "learn":
-        # Vega O4: with `param_seqshape` the learned table keeps that grid (the pretrained 16x16), whatever the input
+        # Vega: with `param_seqshape` the learned table keeps that grid (the pretrained 16x16), whatever the input
         # grid is. A different input grid (32x32 at 448 px) gets the table resized bilinearly (half-pixel centres, so
         # patch centres keep their place in the image). At the stored grid nothing is resized: the stock graph.
         param_seqshape = tuple(param_seqshape or seqshape)
@@ -206,7 +206,7 @@ class _Module(nn.Module):
     mlp_dim: int | None = None  # Defaults to 4x input dim
     num_heads: int = 12
     posemb: str = "learn"  # Can also be "sincos2d"
-    # Vega O4: grid of the learned position table, e.g. (16, 16) for So400m/14 at 224 px. None: the first input's grid
+    # Vega: grid of the learned position table, e.g. (16, 16) for So400m/14 at 224 px. None: the first input's grid
     # (stock behaviour). Other input grids are served by resizing the table (see `get_posemb`).
     posemb_grid: Sequence[int] | None = None
     rep_size: int | bool = False

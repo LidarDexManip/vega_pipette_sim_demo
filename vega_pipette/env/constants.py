@@ -30,5 +30,10 @@ HELD_JOINT_NAMES = ("Lift", "torso_flip", "head_j1", "head_j2", "head_j3")
 SURFACE_Z = 0.80
 """Height of the work table's top [m]; the robot stands at the origin facing +y, the table at y = 0.55."""
 EGO_CAMERA_HEIGHT, EGO_CAMERA_WIDTH = 240, 424
+PALM_CAM_POS = (0.007, 0.0723, -0.0587)
+PALM_CAM_ROT = (0.36082074947404175, 0.6917028406741591, 0.5546672700840087, 0.2893091537608909)
+PALM_CAM_FOCAL, PALM_CAM_APERTURE, PALM_CAM_SIZE = 18.148, 20.955, 224
+"""The tube task's palm-side left wrist camera: position in the left wrist (l_wrist) frame (m), rotation (xyzw, OpenGL:
+looking along -z, y up), focal length and horizontal aperture (mm), image size (px, square)."""
 
 assert len(ACTION_JOINT_NAMES) == 54

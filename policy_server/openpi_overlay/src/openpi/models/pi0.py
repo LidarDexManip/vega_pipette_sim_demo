@@ -69,7 +69,7 @@ class Pi0(_model.BaseModel):
     def __init__(self, config: pi0_config.Pi0Config, rngs: nnx.Rngs):
         super().__init__(config.action_dim, config.action_horizon, config.max_token_len)
         self.pi05 = config.pi05
-        # Vega O3/O4: the image slots (token order) and their input resolutions.
+        # Vega: the image slots (token order) and their input resolutions.
         # Kept as tuples: static module attributes must be hashable.
         self.image_keys = tuple(config.image_keys)
         self.image_resolutions = tuple(config.image_resolutions.items())
@@ -93,7 +93,7 @@ class Pi0(_model.BaseModel):
                 pool_type="none",
                 scan=True,
                 dtype_mm=config.dtype,
-                # Vega O4: the pretrained 16x16 position table; other input grids get it resized.
+                # Vega: the pretrained 16x16 position table; other input grids get it resized.
                 posemb_grid=tuple(r // 14 for r in _model.IMAGE_RESOLUTION),
             )
         )

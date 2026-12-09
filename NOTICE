@@ -32,7 +32,8 @@ Each keeps its own license.
    openpi itself is not included; the installation steps in README.md clone it.
 
 5. Model weights (NOT included; downloaded from Hugging Face: birbirll/vega-wuji-pipette-pi05 for the pipette
-   task, birbirll/vega-tube-pnp for the tube pick-and-place task)
+   task, birbirll/vega-tube-pnp for the tube pick-and-place task,
+   birbirll/vega-tube-two-racks for the two-rack tube task)
    The released policy weights are a Model Derivative of Gemma: they were fine-tuned by LIDAR from the
    openpi pi0.5 base model, which is built on PaliGemma.
    Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms

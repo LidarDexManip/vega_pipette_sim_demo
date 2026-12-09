@@ -157,7 +157,7 @@ def preprocess_observation(
     """Preprocess the observations by performing image augmentations (if train=True), resizing (if necessary), and
     filling in a default image mask (if necessary).
 
-    `image_resolutions` (Vega O4) gives a per-key resolution; keys not in it use `image_resolution`.
+    `image_resolutions` (Vega) gives a per-key resolution; keys not in it use `image_resolution`.
     """
 
     if not set(image_keys).issubset(observation.images):
@@ -178,7 +178,7 @@ def preprocess_observation(
             image = image / 2.0 + 0.5
 
             transforms = []
-            # [vega V3.0] extra slots augmented like wrist cams; [V3.1a3] wrist_geom_aug: the wrist cams get crop + rotate too
+            # extra slots augmented like wrist cams; wrist_geom_aug: the wrist cams get crop + rotate too
             if ("wrist" not in key or wrist_geom_aug) and key not in wrist_aug_keys:
                 height, width = image.shape[1:3]
                 transforms += [
